@@ -1,3 +1,14 @@
+## ⚠️ Deprecation Notice
+
+**nbio is deprecated and no longer maintained. Do not use it in new projects — use [fib](https://github.com/lesismal/fib) instead.**
+
+Some of the bugs reported in the issue tracker were never properly reproduced or fixed — several of them I found hard to reproduce, and hard to fix with confidence. The clearest example is [#490 — Panic: slice out of bounds (nbhttp/websocket/conn.go:521)](https://github.com/lesismal/nbio/issues/490), which remains open: it manifests as an out-of-bounds slice panic, but the exact trigger could not be reproduced, so there is no confirmed root cause and no fix. The most likely suspect is a bug in the internal buffer pool — for example, a buffer being resized, reused or returned to the pool while another goroutine still holds a reference to it — but this has not been proven.
+
+That is also why nbio should be treated as a **potential security risk**. A buffer-pool bug of this kind corrupts the memory that carries application data, and because the triggering conditions are unknown, they may be reachable through crafted network input. For a service that accepts untrusted traffic, that can mean crashes at best and data corruption or leakage at worst. With no active maintenance, neither this issue nor any future one will be investigated or patched. **If you are still running nbio, consider replacing it rather than waiting for a fix.**
+
+nbio's early interface design is the second reason to deprecate it: many of the optimizations I now want cannot be implemented without changing that design, and changing it would break compatibility, so the library can no longer evolve in the direction it should. That is why I wrote a new library from scratch, [fib](https://github.com/lesismal/fib), together with AI, to carry out those optimizations comprehensively — see [below](#-recommended-alternative-fib) for how to use it. fib is not API-compatible with nbio, and it was never meant to be a drop-in replacement.
+
+
 # NBIO - NON-BLOCKING IO
 
 
@@ -23,9 +34,19 @@
 [16]: https://godoc.org/github.com/lesismal/nbio
 
 
-## 📢 New Project: [fib](https://github.com/lesismal/fib)
+## ✅ Recommended alternative: [fib](https://github.com/lesismal/fib)
 
-I recently built a new Go networking library, [fib (Fast In Balance)](https://github.com/lesismal/fib), together with Claude. It is the successor to nbio: it keeps nbio's strength for massive numbers of connections and removes its weaknesses, so **nbio is now in maintenance mode and will see little further development. If you are interested, please try fib.**
+[fib (Fast In Balance)](https://github.com/lesismal/fib) is the library I recommend instead: it keeps nbio's strength for massive numbers of connections and removes its weaknesses. Because the two libraries are not API-compatible, adopting fib means writing the I/O layer in its own style, which is usually worth doing for new projects and for existing services you are willing to rework. See [New Project: fib](#-new-project-fib) below for what it offers.
+
+If you do adopt fib, write **asynchronous, non-blocking and streaming** code rather than carrying over nbio's call structure:
+
+- **Asynchronous and callback-driven.** Register handlers or await completions instead of writing straight-line blocking logic inside a per-connection goroutine. Don't keep a goroutine resident for every connection: with N connections that means N stacks, N scheduler entries and N copies of any per-connection state. Let the event loop dispatch the work and let the work end when the work is done.
+- **Non-blocking.** Never block the I/O path on a mutex, a channel send, a database call or a slow peer. Queue the write, buffer only what the peer cannot accept yet, and return; apply backpressure through watermarks instead of stalling the loop.
+- **Streaming.** Parse and forward data as it arrives, in chunks, instead of assembling a whole request/response/body in memory first. Avoid large bodies: cap their size, process them incrementally, and stream uploads and downloads end to end.
+
+Practised consistently, these habits are what make the performance gains real rather than nominal: bounded memory per connection, far fewer allocations and much less GC pressure, and no goroutine explosion when the connection count spikes. The advice applies to any event-driven design, nbio included — but fib is where it will keep being supported.
+
+## 📢 New Project: [fib](https://github.com/lesismal/fib)
 
 fib is an event-driven networking library covering TCP, UDP and Unix sockets, TLS, HTTP/1.x, HTTP/2, HTTP/3 over QUIC, and WebSocket. A few event loops wait for I/O readiness and a shared worker pool does the work, so an idle connection costs no goroutine. Where fib is stronger than nbio:
 
@@ -80,7 +101,9 @@ If anyone is just interested in exploring the epoll wrapper part, I recommend:
 
 ## Contents
 
+- [⚠️ Deprecation Notice](#-deprecation-notice)
 - [NBIO - NON-BLOCKING IO](#nbio---non-blocking-io)
+	- [✅ Recommended alternative: fib](#-recommended-alternative-fib)
 	- [📢 New Project: fib](#-new-project-fib)
 	- [Recommendation](#recommendation)
 		- [For WebSocket in regular connection scenarios](#for-websocket-in-regular-connection-scenarios)
