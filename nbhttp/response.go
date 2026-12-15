@@ -245,12 +245,13 @@ func (res *Response) writeChunk(conn net.Conn, data []byte, l int) (int, error) 
 		pbuf = mempool.AppendString(pbuf, lenStr)
 		pbuf = mempool.AppendString(pbuf, "\r\n")
 		_, err = conn.Write(*pbuf)
-		mempool.Free(pbuf)
 		if err != nil {
+			mempool.Free(pbuf)
 			return 0, err
 		}
 
-		// Reset the cache buffer.
+		// Reset the cache buffer: it stays owned by this response and is
+		// freed once, below or in flush.
 		*pbuf = (*pbuf)[0:0]
 	} else {
 		// 2. Append length string to the new buffer.
